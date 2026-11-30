@@ -1,0 +1,13 @@
+<acl>
+    <page-services-ddclient>
+        <name>Services: Dynamic DNS (ddclient)</name>
+        <patterns>
+            <pattern>ui/ddclient/*</pattern>
+            <pattern>api/ddclient/accounts/*</pattern>
+            <pattern>api/ddclient/service/*</pattern>
+            <pattern>api/ddclient/settings/*</pattern>
+            <pattern>ui/diagnostics/log/core/ddclient/*</pattern>
+            <pattern>api/diagnostics/log/core/ddclient/*</pattern>
+        </patterns>
+    </page-services-ddclient>
+</acl>

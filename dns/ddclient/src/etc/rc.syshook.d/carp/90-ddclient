@@ -39,7 +39,7 @@ require_once('config.inc');
 require_once('util.inc');
 
 use OPNsense\Core\Backend;
-use OPNsense\DynDNS\DynDNS;
+use OPNsense\DDClient\DDClient;
 
 if (empty(config_read_array('hasync', false)['disconnectppps'])) {
     exit(0);
@@ -73,8 +73,8 @@ if (empty($ifkeys)) {
     exit(0);
 }
 
-$mdl = new DynDNS();
-if (!$mdl->general->enabled->isEqual('1') || !$mdl->general->backend->isEqual('opnsense')) {
+$mdl = new DDClient();
+if (!$mdl->general->enabled->isEqual('1') || !(DDClient::BACKEND == 'opnsense')) {
     exit(0);
 }
 

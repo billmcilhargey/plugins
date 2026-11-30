@@ -1,0 +1,8 @@
+<menu>
+    <Services>
+        <DDClient VisibleName="Dynamic DNS (ddclient)" cssClass="fa fa-tags fa-fw">
+            <Settings order="10" url="/ui/ddclient/"/>
+            <log order="100" VisibleName="Log File" url="/ui/diagnostics/log/core/ddclient"/>
+        </DDClient>
+    </Services>
+</menu>

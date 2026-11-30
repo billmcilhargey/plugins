@@ -1,0 +1,3 @@
+dyndns_opn.rc.conf.d:/etc/rc.conf.d/dyndns_opn
+dyndns.json:/usr/local/etc/dyndns.json
+rc.conf.d:/etc/rc.conf.d/ddclient
