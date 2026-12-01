@@ -64,13 +64,22 @@ class ServiceController extends ApiControllerBase
         }
         $provider = strtolower(trim((string)$this->request->getPost('provider', 'string', 'auto')));
         $target = trim((string)$this->request->getPost('target', 'string', 'auto'));
+        $runId = trim((string)$this->request->getPost('runId', 'string', ''));
         if (
             !in_array($provider, ['auto', 'cloudflare', 'librespeed'], true) ||
-            preg_match('/^[A-Za-z0-9_.:-]{1,160}$/', $target) !== 1
+            preg_match('/^[A-Za-z0-9_.:-]{1,160}$/', $target) !== 1 ||
+            (
+                $runId !== '' &&
+                preg_match('/^[A-Za-z0-9_.:-]{1,64}$/', $runId) !== 1
+            )
         ) {
             return ['error' => gettext('Invalid provider or target')];
         }
-        $payload = base64_encode(json_encode(['provider' => $provider, 'target' => $target]));
+        $payload = base64_encode(json_encode([
+            'provider' => $provider,
+            'target' => $target,
+            'runId' => $runId,
+        ]));
         // Maximum configured catalog/probe/transfer/client-info work is 480s.
         return $this->backendJson('speedtest run', [$payload], 540);
     }

@@ -26,12 +26,14 @@
 
 import csv
 import importlib.util
+import io
 import json
 import os
 import shutil
 import socket
 import ssl
 import threading
+import time
 import unittest
 import urllib.request
 from pathlib import Path
@@ -81,6 +83,10 @@ class SpeedtestTest(unittest.TestCase):
         ):
             self.assertEqual(SPEEDTEST.normalize_http_url(value), "")
         self.assertTrue(SPEEDTEST.normalize_http_url("http://[2606:4700:4700::1111]/"))
+        self.assertEqual(
+            SPEEDTEST.normalize_http_url("//speed.example.net/backend"),
+            "https://speed.example.net/backend",
+        )
 
     def test_relative_endpoint_rejects_external_paths(self):
         self.assertEqual(
@@ -125,6 +131,10 @@ class SpeedtestTest(unittest.TestCase):
                 {"id": "private", "server": "http://127.0.0.1/speedtest"}
             )
         )
+        relative_scheme = SPEEDTEST.normalize_librespeed_target(
+            {"id": "relative", "server": "//speed.example.net/backend/"}
+        )
+        self.assertEqual(relative_scheme["baseUrl"], "https://speed.example.net/backend")
         self.assertIsNone(
             SPEEDTEST.normalize_librespeed_target(
                 {"id": "link-local", "server": "http://169.254.10.1/speedtest"}
@@ -244,6 +254,17 @@ class SpeedtestTest(unittest.TestCase):
                 handler.https_open(request)
         do_open.assert_not_called()
 
+    def test_pinned_connections_override_superclass_connector(self):
+        http = SPEEDTEST.PinnedHTTPConnection("speed.example.net", "8.8.8.8")
+        https = SPEEDTEST.PinnedHTTPSConnection(
+            "speed.example.net", "8.8.8.8", context=ssl.create_default_context()
+        )
+        self.assertEqual(http._create_connection.__func__, http._create_pinned_connection.__func__)
+        self.assertEqual(
+            https._create_connection.__func__, https._create_pinned_connection.__func__
+        )
+        self.assertEqual(https.host, "speed.example.net")
+
     def test_pinned_https_connection_keeps_hostname_for_tls_sni(self):
         connection = SPEEDTEST.PinnedHTTPSConnection(
             "speed.example.net", "8.8.8.8", context=ssl.create_default_context()
@@ -324,6 +345,48 @@ class SpeedtestTest(unittest.TestCase):
             with self.assertRaisesRegex(SPEEDTEST.SpeedtestError, "non-global"):
                 SPEEDTEST.select_target(settings, "librespeed", "auto")
 
+    def test_librespeed_cache_is_scoped_to_catalog_url(self):
+        settings = SPEEDTEST.load_settings(str(RUNTIME / "missing.xml"))
+        first = {
+            "id": "public-one",
+            "provider": "librespeed",
+            "name": "One",
+            "baseUrl": "https://one.example.net",
+            "downloadPath": "backend/garbage.php",
+            "uploadPath": "backend/empty.php",
+            "pingPath": "backend/empty.php",
+            "ipPath": "backend/getIP.php",
+            "source": "public",
+        }
+        payloads = [
+            [
+                {
+                    "id": "one",
+                    "name": "One",
+                    "server": first["baseUrl"],
+                }
+            ],
+            [
+                {
+                    "id": "two",
+                    "name": "Two",
+                    "server": "https://two.example.net",
+                }
+            ],
+        ]
+        with mock.patch.object(SPEEDTEST, "fetch_json", side_effect=payloads) as fetch:
+            first_result = SPEEDTEST.public_targets(settings, "librespeed")
+            settings["librespeedListUrl"] = "https://catalog.example.net/alternate.json"
+            second_result = SPEEDTEST.public_targets(settings, "librespeed")
+        self.assertEqual(first_result[0]["id"], "public-one")
+        self.assertEqual(second_result[0]["id"], "public-two")
+        self.assertEqual(fetch.call_count, 2)
+        cache = SPEEDTEST.read_json(SPEEDTEST.TARGET_CACHE_FILE, {})
+        self.assertEqual(
+            cache["librespeed"]["catalogUrl"],
+            settings["librespeedListUrl"],
+        )
+
     def test_config_loads_only_custom_targets(self):
         config = RUNTIME / "config.xml"
         config.write_text(
@@ -368,11 +431,88 @@ class SpeedtestTest(unittest.TestCase):
         self.assertIn("timestamp,provider,target", csv_payload)
         self.assertIn("Edge", csv_payload)
 
+    def test_csv_export_neutralizes_formulas_without_changing_history(self):
+        result = {
+            "timestamp": "2026-11-30T12:00:00+00:00",
+            "provider": "cloudflare",
+            "target": "=HYPERLINK(\"https://evil.invalid\")",
+            "downloadMbps": 1,
+            "uploadMbps": 2,
+            "latencyMs": 3,
+            "jitterMs": 4,
+            "clientIp": "+1-2",
+            "warnings": [],
+        }
+        SPEEDTEST.append_result(result)
+        stored = SPEEDTEST.read_results(10)[0]
+        self.assertEqual(stored["target"], result["target"])
+        self.assertEqual(stored["clientIp"], "+1-2")
+        exported = SPEEDTEST.base64.b64decode(SPEEDTEST.csv_export()).decode("utf-8")
+        rows = list(csv.DictReader(io.StringIO(exported)))
+        self.assertEqual(rows[0]["target"], "'=HYPERLINK(\"https://evil.invalid\")")
+        self.assertEqual(rows[0]["clientIp"], "'+1-2")
+
+    def test_atomic_json_writes_use_unique_files_under_concurrency(self):
+        barrier = threading.Barrier(8)
+
+        def write(index):
+            barrier.wait()
+            SPEEDTEST.write_json_atomic(
+                str(RUNTIME / "concurrent.json"), {"writer": index}
+            )
+
+        threads = [threading.Thread(target=write, args=(index,)) for index in range(8)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        payload = SPEEDTEST.read_json(str(RUNTIME / "concurrent.json"), {})
+        self.assertIn(payload.get("writer"), range(8))
+        self.assertEqual(list(RUNTIME.glob("concurrent.json.*.new")), [])
+
+    def test_upload_payload_grows_past_one_mebibyte_with_a_safety_bound(self):
+        size = 1024 * 1024
+        for _ in range(3):
+            size = SPEEDTEST.adaptive_upload_size(size, 0.1)
+        self.assertGreater(size, 1024 * 1024)
+        self.assertLessEqual(size, SPEEDTEST.MAX_UPLOAD_PAYLOAD_BYTES)
+        self.assertLessEqual(SPEEDTEST.MAX_UPLOAD_PAYLOAD_BYTES, 32 * 1024 * 1024)
+
+    def test_measurement_deadline_kills_blocked_worker(self):
+        def block_forever(*_args, **_kwargs):
+            while True:
+                time.sleep(1)
+
+        started = time.monotonic()
+        with mock.patch.object(SPEEDTEST, "measure", side_effect=block_forever), mock.patch.object(
+            SPEEDTEST, "MAX_MEASUREMENT_SECONDS", 0.1
+        ):
+            with self.assertRaisesRegex(SPEEDTEST.SpeedtestError, "runtime limit"):
+                SPEEDTEST.run_measurement_locked(
+                    SPEEDTEST.load_settings(str(RUNTIME / "missing.xml")),
+                    "cloudflare",
+                    "auto",
+                    "deadline-test",
+                )
+        self.assertLess(time.monotonic() - started, 3)
+        progress = SPEEDTEST.read_json(SPEEDTEST.PROGRESS_FILE, {})
+        self.assertEqual(progress["runId"], "deadline-test")
+        self.assertEqual(progress["state"], "failed")
+
     def test_run_request_is_base64_validated(self):
         request = SPEEDTEST.base64.b64encode(
-            json.dumps({"provider": "cloudflare", "target": "public-edge"}).encode()
+            json.dumps(
+                {
+                    "provider": "cloudflare",
+                    "target": "public-edge",
+                    "runId": "test-run",
+                }
+            ).encode()
         ).decode()
-        self.assertEqual(SPEEDTEST.decode_request(request), ("cloudflare", "public-edge"))
+        self.assertEqual(
+            SPEEDTEST.decode_request(request),
+            ("cloudflare", "public-edge", "test-run"),
+        )
         invalid = SPEEDTEST.base64.b64encode(
             json.dumps({"provider": "ookla", "target": "1"}).encode()
         ).decode()

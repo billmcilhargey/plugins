@@ -32,6 +32,7 @@ $(document).ready(function () {
     const targets = new Map();
     let pollTimer = null;
     let measurementActive = false;
+    let currentRunId = "";
     let selectedProvider = "cloudflare";
 
     function showError(data) {
@@ -193,12 +194,17 @@ $(document).ready(function () {
 
     function updateProgress() {
         ajaxGet("/api/speedtest/service/progress", {}, function (data) {
-            const progress = OPNsenseSpeedtest.progress(data);
-            $("#progress-bar").css("width", progress.percent + "%").text(
-                progress.percent.toFixed(0) + "%"
-            );
-            $("#progress-message").text(progress.message);
-            if (progress.state === "running" || (measurementActive && progress.state === "idle")) {
+            if (measurementActive && data.runId !== currentRunId) {
+                $("#progress-message").text("{{ lang._('Starting measurement') }}");
+                $("#progress-bar").css("width", "1%").text("1%");
+            } else {
+                const current = OPNsenseSpeedtest.progress(data);
+                $("#progress-bar").css("width", current.percent + "%").text(
+                    current.percent.toFixed(0) + "%"
+                );
+                $("#progress-message").text(current.message);
+            }
+            if (OPNsenseSpeedtest.shouldContinuePolling(data, measurementActive)) {
                 setRunning(true);
                 pollTimer = setTimeout(updateProgress, 1000);
             } else {
@@ -232,14 +238,23 @@ $(document).ready(function () {
     });
     $("#btn-run").on("click", function () {
         measurementActive = true;
+        currentRunId = "run-" + Date.now().toString(36) + "-" +
+            Math.random().toString(36).slice(2, 12);
         setRunning(true);
+        $("#progress-bar").css("width", "1%").text("1%");
+        $("#progress-message").text("{{ lang._('Starting measurement') }}");
         clearTimeout(pollTimer);
         pollTimer = setTimeout(updateProgress, 250);
         ajaxCall(
             "/api/speedtest/service/run",
-            {provider: $("#run-provider").val(), target: $("#run-target").val()},
+            {
+                provider: $("#run-provider").val(),
+                target: $("#run-target").val(),
+                runId: currentRunId
+            },
             function (data) {
                 measurementActive = false;
+                currentRunId = "";
                 setRunning(false);
                 clearTimeout(pollTimer);
                 if (data.error) {
@@ -302,12 +317,14 @@ $(document).ready(function () {
             edit: {
                 title: "{{ lang._('Edit') }}",
                 classname: "fa fa-pencil",
+                requires: [],
                 method: function () {
                     const uuid = $(this).data("row-id");
                     mapDataToFormUI({
                         frm_SpeedtestTarget: "/api/speedtest/settings/get_target/" + uuid
                     }).done(function () {
                         $("#target-uuid").val(uuid);
+                        $("#frm_SpeedtestTarget .selectpicker").selectpicker("refresh");
                         $("#target-dialog").modal("show");
                     });
                 }
@@ -315,10 +332,16 @@ $(document).ready(function () {
             delete: {
                 title: "{{ lang._('Remove') }}",
                 classname: "fa fa-trash",
+                requires: [],
                 method: function () {
                     const uuid = $(this).data("row-id");
-                    ajaxCall("/api/speedtest/settings/del_target/" + uuid, {}, function () {
+                    ajaxCall("/api/speedtest/settings/del_target/" + uuid, {}, function (data) {
+                        if (data.error) {
+                            showError(data);
+                            return;
+                        }
                         $("#grid-targets").bootgrid("reload");
+                        loadTargets();
                     });
                 }
             }
@@ -327,7 +350,13 @@ $(document).ready(function () {
     $("#btn-add-target").on("click", function () {
         $("#frm_SpeedtestTarget")[0].reset();
         $("#target-uuid").val("");
-        $("#target-dialog").modal("show");
+        mapDataToFormUI({
+            frm_SpeedtestTarget: "/api/speedtest/settings/get_target"
+        }).done(function () {
+            $("#target-uuid").val("");
+            $("#frm_SpeedtestTarget .selectpicker").selectpicker("refresh");
+            $("#target-dialog").modal("show");
+        });
     });
     $("#btn-save-target").on("click", function () {
         const uuid = $("#target-uuid").val();

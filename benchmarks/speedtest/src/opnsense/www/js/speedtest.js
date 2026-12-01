@@ -52,8 +52,13 @@
             state: typeof value.state === "string" ? value.state : "idle",
             percent: Math.max(0, Math.min(100, number(value.percent))),
             message: typeof value.message === "string" ? value.message : "Ready",
-            currentMbps: number(value.currentMbps)
+            currentMbps: number(value.currentMbps),
+            runId: typeof value.runId === "string" ? value.runId : ""
         };
+    }
+
+    function shouldContinuePolling(payload, measurementActive) {
+        return measurementActive || progress(payload).state === "running";
     }
 
     function targetHost(value) {
@@ -68,6 +73,7 @@
         mbps: mbps,
         milliseconds: milliseconds,
         progress: progress,
+        shouldContinuePolling: shouldContinuePolling,
         targetHost: targetHost
     };
 }));

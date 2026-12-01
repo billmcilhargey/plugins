@@ -27,17 +27,42 @@
 "use strict";
 
 const assert = require("assert");
+const fs = require("fs");
+const path = require("path");
 const view = require("../src/opnsense/www/js/speedtest.js");
+const template = fs.readFileSync(
+    path.join(__dirname, "../src/opnsense/mvc/app/views/OPNsense/Speedtest/index.volt"),
+    "utf8"
+);
 
 assert.strictEqual(view.mbps(123.456), "123.5 Mbps");
 assert.strictEqual(view.milliseconds("12.34"), "12.3 ms");
 assert.deepStrictEqual(
     view.progress({state: "running", percent: 1000, message: "Download", currentMbps: 42}),
-    {state: "running", percent: 100, message: "Download", currentMbps: 42}
+    {state: "running", percent: 100, message: "Download", currentMbps: 42, runId: ""}
 );
 assert.deepStrictEqual(
     view.progress(null),
-    {state: "idle", percent: 0, message: "Ready", currentMbps: 0}
+    {state: "idle", percent: 0, message: "Ready", currentMbps: 0, runId: ""}
+);
+assert.strictEqual(
+    view.shouldContinuePolling({state: "done", runId: "old"}, true),
+    true
+);
+assert.strictEqual(
+    view.shouldContinuePolling({state: "failed", runId: "old"}, true),
+    true
+);
+assert.strictEqual(
+    view.shouldContinuePolling({state: "done", runId: "old"}, false),
+    false
 );
 assert.strictEqual(view.targetHost("https://example.net:8443/path"), "example.net:8443");
 assert.strictEqual(view.targetHost("not a url"), "");
+
+assert.strictEqual(
+    (template.match(/classname:\s*"fa fa-(?:pencil|trash)"\s*,\s*requires:\s*\[\]/g) || []).length,
+    2
+);
+assert.match(template, /get_target"\s*\n\s*\}\)\.done/);
+assert.match(template, /bootgrid\("reload"\);\s*loadTargets\(\);/);

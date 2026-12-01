@@ -34,7 +34,9 @@ The UI uses these endpoints:
 - `POST /api/speedtest/service/clear`
 
 Run requests accept `provider` (`auto`, `cloudflare` or `librespeed`) and
-`target` (`auto` or a target identifier).
+`target` (`auto` or a target identifier). The UI also supplies an opaque
+`runId`; progress responses echo it so a completed previous run cannot stop
+polling for the active request.
 
 ## Data handling
 
@@ -47,12 +49,21 @@ The HTTP opener disables environment proxies and FTP, rejects redirects, and
 checks public targets for global addresses.
 Public connections use the validated address while retaining the hostname for
 TLS verification. Intentionally configured private custom targets remain
-supported.
+supported. Scheme-relative LibreSpeed server URLs are normalized to HTTPS, and
+the six-hour public catalog cache is scoped to the configured catalog URL.
 
-Measurements use a bounded synchronous request path: at maximum settings a run
-can spend 30 seconds discovering a catalog, 300 seconds on probes, 60 seconds
-per transfer direction, and 30 seconds reading client information (480 seconds
-total). The controller allows 540 seconds to include processing overhead.
+Measurements run in a killable child process with a hard 480-second wall-clock
+budget; this prevents a slow reader from retaining the configd measurement
+lock indefinitely. At maximum settings that budget covers 30 seconds for
+catalog discovery, 300 seconds for probes, 60 seconds per transfer direction,
+and 30 seconds for client information. The controller allows 540 seconds for
+process cleanup and response overhead. Upload requests adapt from 8 KiB up to a
+16 MiB safety ceiling while download and upload accounting retain the same
+byte and timeout bounds.
+
+History and API responses preserve source values. Spreadsheet exports prefix
+formula-like cells with an apostrophe; this escaping is not written back to
+local history.
 
 ## Development
 

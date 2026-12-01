@@ -35,6 +35,7 @@ import functools
 import http.client
 import ipaddress
 import json
+import multiprocessing
 import os
 import re
 import socket
@@ -44,6 +45,7 @@ import sys
 import syslog
 import threading
 import time
+import io
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -74,6 +76,7 @@ HISTORY_FIELDS = (
 # At maximum model settings: 30s catalog, 300s probes, two 60s transfers and
 # 30s client information.
 MAX_MEASUREMENT_SECONDS = 480
+MAX_UPLOAD_PAYLOAD_BYTES = 16 * 1024 * 1024
 
 
 class SpeedtestError(Exception):
@@ -131,6 +134,8 @@ PROVIDERS = {
 
 def normalize_http_url(value, allow_query=False):
     value = str(value or "").strip()
+    if value.startswith("//") and not value.startswith("///"):
+        value = "https:" + value
     if len(value) > 2048 or "\\" in value or re.search(r"\s|[\x00-\x1f\x7f]", value):
         return ""
     try:
@@ -333,13 +338,22 @@ def write_json_atomic(path, payload, mode=0o640):
     directory = os.path.dirname(path)
     if directory:
         os.makedirs(directory, mode=0o750, exist_ok=True)
-    temporary = path + ".new"
-    with open(temporary, "w", encoding="utf-8") as stream:
-        json.dump(payload, stream, separators=(",", ":"), sort_keys=True)
-        stream.flush()
-        os.fsync(stream.fileno())
-    os.chmod(temporary, mode)
-    os.replace(temporary, path)
+    lock_path = path + ".lock"
+    with open(lock_path, "a", encoding="utf-8") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        temporary = path + "." + uuid.uuid4().hex + ".new"
+        try:
+            with open(temporary, "w", encoding="utf-8") as stream:
+                json.dump(payload, stream, separators=(",", ":"), sort_keys=True)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.chmod(temporary, mode)
+            os.replace(temporary, path)
+        finally:
+            try:
+                os.unlink(temporary)
+            except FileNotFoundError:
+                pass
 
 
 def read_json(path, default):
@@ -351,8 +365,9 @@ def read_json(path, default):
 
 
 class Progress:
-    def __init__(self):
+    def __init__(self, run_id=""):
         self.started = time.time()
+        self.run_id = run_id
         self.write("idle", 0, "Ready")
 
     def write(self, state, percent, message, **values):
@@ -362,6 +377,7 @@ class Progress:
             "message": message,
             "started": self.started,
             "updated": time.time(),
+            "runId": self.run_id,
         }
         payload.update(values)
         write_json_atomic(PROGRESS_FILE, payload, 0o644)
@@ -541,7 +557,11 @@ def public_targets(settings, provider, refresh=False):
         raise SpeedtestError("Unknown provider: %s" % provider)
     cache = read_json(TARGET_CACHE_FILE, {})
     cached = cache.get(provider, {})
-    if not refresh and time.time() - cached.get("updated", 0) < 6 * 3600:
+    if (
+        not refresh
+        and cached.get("catalogUrl") == settings["librespeedListUrl"]
+        and time.time() - cached.get("updated", 0) < 6 * 3600
+    ):
         targets = cached.get("targets", [])
         if isinstance(targets, list) and targets:
             return targets
@@ -560,16 +580,16 @@ def public_targets(settings, provider, refresh=False):
             seen.add(key)
     if not targets:
         raise SpeedtestError("LibreSpeed public target list contained no usable targets")
-    os.makedirs(STATE_DIR, mode=0o750, exist_ok=True)
-    lock = open(TARGET_CACHE_FILE + ".lock", "a+", encoding="utf-8")
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        write_json_atomic(
-            TARGET_CACHE_FILE,
-            {provider: {"updated": time.time(), "targets": targets}},
-        )
-    finally:
-        lock.close()
+    write_json_atomic(
+        TARGET_CACHE_FILE,
+        {
+            provider: {
+                "updated": time.time(),
+                "catalogUrl": settings["librespeedListUrl"],
+                "targets": targets,
+            }
+        },
+    )
     return targets
 
 
@@ -624,6 +644,11 @@ def measure_latency(target, settings):
     return statistics.median(samples), jitter, samples
 
 
+def adaptive_upload_size(current, request_elapsed, maximum=MAX_UPLOAD_PAYLOAD_BYTES):
+    multiplier = 4 if request_elapsed < 0.5 else 2
+    return max(8192, min(maximum, current * multiplier))
+
+
 def transfer(target, settings, direction, progress):
     duration = settings["testDuration"]
     deadline = time.perf_counter() + duration
@@ -632,7 +657,7 @@ def transfer(target, settings, direction, progress):
     failures = []
     last_report = [0.0]
     byte_lock = threading.Lock()
-    payload = os.urandom(1024 * 1024)
+    payload = os.urandom(MAX_UPLOAD_PAYLOAD_BYTES) if direction == "upload" else b""
 
     def worker(stream_id):
         size = 8 * 1024
@@ -696,9 +721,8 @@ def transfer(target, settings, direction, progress):
                             min(100, elapsed / duration * 100),
                             target["provider"],
                         )
-                    size = max(
-                        8192,
-                        min(len(payload), int(len(body) * 4 / max(now - request_started, 0.001))),
+                    size = adaptive_upload_size(
+                        len(body), now - request_started, len(payload)
                     )
             except Exception as exc:
                 failures.append("%s stream %d: %s" % (direction, stream_id, exc))
@@ -756,7 +780,7 @@ def normalize_target(target):
     return target
 
 
-def measure(settings, provider, target_id):
+def measure(settings, provider, target_id, run_id=""):
     if provider == "auto":
         provider = settings["defaultProvider"]
     if provider not in PROVIDERS:
@@ -765,7 +789,7 @@ def measure(settings, provider, target_id):
     if not settings[enabled_field]:
         raise SpeedtestError("%s is disabled in Settings" % PROVIDERS[provider]["label"])
     target = normalize_target(select_target(settings, provider, target_id))
-    progress = Progress()
+    progress = Progress(run_id)
     progress.write("running", 1, "Probing %s" % target["name"], provider=provider, target=target["name"])
     latency, jitter, samples = measure_latency(target, settings)
     progress.write("running", 8, "Measuring download", provider=provider, target=target["name"])
@@ -874,9 +898,28 @@ def clear_history():
 
 def csv_export():
     ensure_history()
-    with open(HISTORY_FILE, "r", encoding="utf-8") as stream:
+    output = io.StringIO(newline="")
+    with open(HISTORY_FILE, "r", newline="", encoding="utf-8") as stream:
         fcntl.flock(stream, fcntl.LOCK_SH)
-        return base64.b64encode(stream.read().encode("utf-8")).decode("ascii")
+        reader = csv.DictReader(stream)
+        writer = csv.DictWriter(output, fieldnames=HISTORY_FIELDS)
+        writer.writeheader()
+        for row in reader:
+            writer.writerow(
+                {
+                    field: spreadsheet_safe_cell(row.get(field, ""))
+                    for field in HISTORY_FIELDS
+                }
+            )
+    return base64.b64encode(output.getvalue().encode("utf-8")).decode("ascii")
+
+
+def spreadsheet_safe_cell(value):
+    value = str(value)
+    stripped = value.lstrip()
+    if stripped.startswith(("=", "+", "-", "@")):
+        return "'" + value
+    return value
 
 
 def decode_request(value):
@@ -888,27 +931,76 @@ def decode_request(value):
         raise SpeedtestError("Invalid run request")
     provider = str(payload.get("provider", "auto")).lower()
     target = str(payload.get("target", "auto"))
-    if provider not in (*PROVIDERS, "auto") or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,160}", target):
+    run_id = str(payload.get("runId", ""))
+    if (
+        provider not in (*PROVIDERS, "auto")
+        or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,160}", target)
+        or (run_id and not re.fullmatch(r"[A-Za-z0-9_.:-]{1,64}", run_id))
+    ):
         raise SpeedtestError("Invalid provider or target")
-    return provider, target
+    return provider, target, run_id
 
 
-def run_measurement_locked(settings, provider, target):
+def measurement_child(connection, lock_descriptor, settings, provider, target, run_id):
+    os.close(lock_descriptor)
+    try:
+        connection.send(("ok", measure(settings, provider, target, run_id)))
+    except BaseException as exc:
+        connection.send(("error", str(exc)))
+    finally:
+        connection.close()
+
+
+def run_measurement_locked(settings, provider, target, run_id=""):
     os.makedirs(RUN_DIR, mode=0o755, exist_ok=True)
     descriptor = os.open(LOCK_FILE, os.O_CREAT | os.O_RDWR, 0o640)
+    process = None
+    parent_connection = None
     try:
         try:
             fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
             raise SpeedtestError("Another Speedtest measurement is already running") from exc
         try:
-            return measure(settings, provider, target)
+            context = multiprocessing.get_context("fork")
+            parent_connection, child_connection = context.Pipe(duplex=False)
+            process = context.Process(
+                target=measurement_child,
+                args=(child_connection, descriptor, settings, provider, target, run_id),
+            )
+            process.start()
+            child_connection.close()
+            if not parent_connection.poll(MAX_MEASUREMENT_SECONDS):
+                process.kill()
+                process.join(2)
+                raise SpeedtestError(
+                    "Measurement exceeded the %d second runtime limit"
+                    % MAX_MEASUREMENT_SECONDS
+                )
+            status, value = parent_connection.recv()
+            process.join(2)
+            if process.is_alive():
+                process.kill()
+                process.join(2)
+                raise SpeedtestError("Measurement process did not stop within its runtime limit")
+            if status == "error":
+                raise SpeedtestError(value)
+            return value
         except Exception:
             progress = read_json(PROGRESS_FILE, None)
-            if progress is None or progress.get("state") != "done":
-                Progress().failed(str(sys.exc_info()[1]))
+            if (
+                progress is None
+                or progress.get("runId") != run_id
+                or progress.get("state") != "done"
+            ):
+                Progress(run_id).failed(str(sys.exc_info()[1]))
             raise
     finally:
+        if parent_connection is not None:
+            parent_connection.close()
+        if process is not None and process.is_alive():
+            process.kill()
+            process.join(2)
         os.close(descriptor)
 
 
@@ -940,8 +1032,8 @@ def command(argv):
     if action == "csv":
         return {"filename": "speedtest-results.csv", "payload": csv_export()}
     if action == "run" and len(argv) == 3:
-        provider, target = decode_request(argv[2])
-        result = run_measurement_locked(settings, provider, target)
+        provider, target, run_id = decode_request(argv[2])
+        result = run_measurement_locked(settings, provider, target, run_id)
         syslog.syslog(
             syslog.LOG_NOTICE,
             "measurement complete provider=%s target=%s download=%.2f upload=%.2f latency=%.2f"
