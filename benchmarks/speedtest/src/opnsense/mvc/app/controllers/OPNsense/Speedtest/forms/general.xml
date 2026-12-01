@@ -1,0 +1,69 @@
+<form>
+    <field>
+        <id>speedtest.defaultProvider</id>
+        <label>Default network</label>
+        <type>dropdown</type>
+        <help>Speedtest.net is the default when enabled, acknowledged, and usable. Default network first tries the configured network before Cloudflare and LibreSpeed.</help>
+    </field>
+    <field>
+        <id>speedtest.selectionMode</id>
+        <label>Automatic selection</label>
+        <type>dropdown</type>
+        <help>Default network first ranks providers before comparing their targets. Adaptive combines live latency and jitter with recent throughput. Lowest live latency ignores history.</help>
+    </field>
+    <field>
+        <id>speedtest.autoRefresh</id>
+        <label>Auto-check public target catalogs</label>
+        <type>checkbox</type>
+        <help>Refresh enabled providers from their official/public sources when this page opens and the configured interval has expired.</help>
+    </field>
+    <field>
+        <id>speedtest.refreshInterval</id>
+        <label>Catalog refresh interval</label>
+        <type>text</type>
+        <help>Minutes between automatic public target-catalog checks.</help>
+        <advanced>true</advanced>
+    </field>
+    <field>
+        <id>speedtest.maxCandidates</id>
+        <label>Maximum candidates per provider</label>
+        <type>text</type>
+        <help>Maximum configured/public targets to latency-probe for one automatic run.</help>
+        <advanced>true</advanced>
+    </field>
+    <field>
+        <id>speedtest.pingSamples</id>
+        <label>Latency samples</label>
+        <type>text</type>
+        <help>Number of probes per target. Automatic selection uses median latency plus jitter.</help>
+        <advanced>true</advanced>
+    </field>
+    <field>
+        <id>speedtest.probeTimeout</id>
+        <label>Probe timeout</label>
+        <type>text</type>
+        <help>Seconds to wait for a target-selection probe.</help>
+        <advanced>true</advanced>
+    </field>
+    <field>
+        <id>speedtest.probeWorkers</id>
+        <label>Probe concurrency</label>
+        <type>text</type>
+        <help>Maximum target probes running concurrently.</help>
+        <advanced>true</advanced>
+    </field>
+    <field>
+        <id>speedtest.testDuration</id>
+        <label>Transfer duration</label>
+        <type>text</type>
+        <help>Seconds per direction for HTTP and iperf3-compatible transfers; providers with fixed protocol timing use their own duration.</help>
+        <advanced>true</advanced>
+    </field>
+    <field>
+        <id>speedtest.transferStreams</id>
+        <label>Transfer streams</label>
+        <type>text</type>
+        <help>Concurrent streams for compatible HTTP and TCP iperf3 transfers.</help>
+        <advanced>true</advanced>
+    </field>
+</form>

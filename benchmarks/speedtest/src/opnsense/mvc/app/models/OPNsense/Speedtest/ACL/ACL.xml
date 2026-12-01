@@ -1,11 +1,19 @@
 <acl>
-    <page-reporting-speedtest>
-        <name>Reporting: Speedtest</name>
+    <page-interfaces-diagnostics-speedtest>
+        <name>Interfaces: Diagnostics: Speedtest</name>
         <patterns>
             <pattern>ui/speedtest/*</pattern>
-            <pattern>api/speedtest/*</pattern>
+            <pattern>api/speedtest/service/*</pattern>
+            <pattern>api/speedtest/settings/*</pattern>
+            <pattern>api/speedtest/download/*</pattern>
             <pattern>ui/diagnostics/log/core/speedtest/*</pattern>
             <pattern>api/diagnostics/log/core/speedtest/*</pattern>
         </patterns>
-    </page-reporting-speedtest>
+    </page-interfaces-diagnostics-speedtest>
+    <page-interfaces-diagnostics-speedtest-shaper>
+        <name>Interfaces: Diagnostics: Speedtest: Traffic shaper</name>
+        <patterns>
+            <pattern>api/speedtest/shaper/*</pattern>
+        </patterns>
+    </page-interfaces-diagnostics-speedtest-shaper>
 </acl>

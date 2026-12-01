@@ -1,38 +1,106 @@
 <model>
     <mount>//OPNsense/speedtest</mount>
-    <version>1.0.0</version>
-    <description>OPNsense WAN speed testing</description>
+    <version>1.2.2</version>
+    <description>Multi-provider internet speed testing</description>
     <items>
-        <defaultProvider type="OptionField">
-            <default>cloudflare</default>
+        <ooklaEnabled type="BooleanField">
+            <default>0</default>
             <Required>Y</Required>
-            <OptionValues>
-                <cloudflare>Cloudflare</cloudflare>
-                <librespeed>LibreSpeed</librespeed>
-            </OptionValues>
-        </defaultProvider>
-        <cloudflareEnabled type="BooleanField">
-            <default>1</default>
+        </ooklaEnabled>
+        <ooklaConsent type="BooleanField">
+            <default>0</default>
             <Required>Y</Required>
-        </cloudflareEnabled>
+        </ooklaConsent>
         <librespeedEnabled type="BooleanField">
             <default>1</default>
             <Required>Y</Required>
         </librespeedEnabled>
-        <cloudflareBaseUrl type="UrlField">
-            <default>https://speed.cloudflare.com</default>
+        <cloudflareEnabled type="BooleanField">
+            <default>1</default>
             <Required>Y</Required>
-        </cloudflareBaseUrl>
+        </cloudflareEnabled>
+        <ndt7Enabled type="BooleanField">
+            <default>0</default>
+            <Required>Y</Required>
+        </ndt7Enabled>
+        <ndt7Consent type="BooleanField">
+            <default>0</default>
+            <Required>Y</Required>
+        </ndt7Consent>
+        <iperf3Enabled type="BooleanField">
+            <default>0</default>
+            <Required>Y</Required>
+        </iperf3Enabled>
+        <defaultProvider type="OptionField">
+            <default>ookla</default>
+            <Required>Y</Required>
+            <OptionValues>
+                <ookla>Speedtest.net (Ookla)</ookla>
+                <cloudflare>Cloudflare</cloudflare>
+                <librespeed>LibreSpeed</librespeed>
+                <ndt7>M-Lab NDT7</ndt7>
+                <iperf3>iperf3</iperf3>
+            </OptionValues>
+        </defaultProvider>
+        <selectionMode type="OptionField">
+            <default>preferred</default>
+            <Required>Y</Required>
+            <OptionValues>
+                <preferred>Default network first</preferred>
+                <adaptive>Adaptive</adaptive>
+                <latency>Lowest live latency and jitter</latency>
+            </OptionValues>
+        </selectionMode>
         <librespeedListUrl type="UrlField">
             <default>https://librespeed.org/backend-servers/servers.json</default>
-            <Required>Y</Required>
+            <Required>N</Required>
         </librespeedListUrl>
+        <cloudflareBaseUrl type="UrlField">
+            <default>https://speed.cloudflare.com</default>
+            <Required>N</Required>
+        </cloudflareBaseUrl>
+        <ndt7LocateUrl type="UrlField">
+            <default>https://locate.measurementlab.net/v2/nearest/ndt/ndt7</default>
+            <Required>N</Required>
+        </ndt7LocateUrl>
+        <autoRefresh type="BooleanField">
+            <default>1</default>
+            <Required>Y</Required>
+        </autoRefresh>
+        <refreshInterval type="IntegerField">
+            <default>1440</default>
+            <MinimumValue>60</MinimumValue>
+            <MaximumValue>525600</MaximumValue>
+            <Required>Y</Required>
+        </refreshInterval>
+        <lastRefresh type="IntegerField">
+            <default>0</default>
+            <Required>N</Required>
+        </lastRefresh>
+        <maxCandidates type="IntegerField">
+            <default>64</default>
+            <MinimumValue>1</MinimumValue>
+            <MaximumValue>100</MaximumValue>
+            <Required>Y</Required>
+        </maxCandidates>
         <pingSamples type="IntegerField">
             <default>3</default>
             <MinimumValue>1</MinimumValue>
             <MaximumValue>10</MaximumValue>
             <Required>Y</Required>
         </pingSamples>
+        <probeTimeout type="IntegerField">
+            <default>3</default>
+            <MinimumValue>1</MinimumValue>
+            <MaximumValue>20</MaximumValue>
+            <Required>Y</Required>
+        </probeTimeout>
+        <probeWorkers type="IntegerField">
+            <default>12</default>
+            <MinimumValue>1</MinimumValue>
+            <MaximumValue>32</MaximumValue>
+            <Required>Y</Required>
+        </probeWorkers>
         <testDuration type="IntegerField">
             <default>8</default>
             <MinimumValue>2</MinimumValue>
@@ -45,31 +113,127 @@
             <MaximumValue>8</MaximumValue>
             <Required>Y</Required>
         </transferStreams>
-        <timeout type="IntegerField">
-            <default>5</default>
-            <MinimumValue>1</MinimumValue>
-            <MaximumValue>30</MaximumValue>
-            <Required>Y</Required>
-        </timeout>
-        <targets>
-            <target type="ArrayField">
+        <shaper>
+            <enabled type="BooleanField">
+                <default>0</default>
+                <Required>Y</Required>
+            </enabled>
+            <interface type="InterfaceField">
+                <default>wan</default>
+                <Required>Y</Required>
+            </interface>
+            <dsltype type="OptionField">
+                <default>none</default>
+                <Required>Y</Required>
+                <OptionValues>
+                    <none>Ethernet, fibre, cable</none>
+                    <ptm>VDSL2 (PTM)</ptm>
+                    <atm>ADSL (ATM)</atm>
+                </OptionValues>
+            </dsltype>
+            <schedule type="BooleanField">
+                <default>0</default>
+                <Required>Y</Required>
+            </schedule>
+            <frequency type="IntegerField">
+                <default>3</default>
+                <Required>Y</Required>
+                <MinimumValue>1</MinimumValue>
+                <MaximumValue>6</MaximumValue>
+                <ValidationMessage>The frequency must be between 1 and 6 intervals.</ValidationMessage>
+            </frequency>
+            <offset type="IntegerField">
+                <default>3</default>
+                <Required>Y</Required>
+                <MinimumValue>0</MinimumValue>
+                <MaximumValue>59</MaximumValue>
+                <ValidationMessage>The schedule offset must be between 0 and 59 minutes.</ValidationMessage>
+            </offset>
+            <multiple type="IntegerField">
+                <default>3</default>
+                <Required>Y</Required>
+                <MinimumValue>1</MinimumValue>
+                <MaximumValue>5</MaximumValue>
+                <ValidationMessage>The number of measurements must be between 1 and 5.</ValidationMessage>
+            </multiple>
+            <threshold_down type="IntegerField">
+                <default>90</default>
+                <Required>Y</Required>
+                <MinimumValue>50</MinimumValue>
+                <MaximumValue>100</MaximumValue>
+                <ValidationMessage>The download threshold must be between 50 and 100 percent.</ValidationMessage>
+            </threshold_down>
+            <threshold_up type="IntegerField">
+                <default>90</default>
+                <Required>Y</Required>
+                <MinimumValue>50</MinimumValue>
+                <MaximumValue>100</MaximumValue>
+                <ValidationMessage>The upload threshold must be between 50 and 100 percent.</ValidationMessage>
+            </threshold_up>
+            <days type="IntegerField">
+                <default>1</default>
+                <Required>Y</Required>
+                <MinimumValue>1</MinimumValue>
+                <MaximumValue>30</MaximumValue>
+                <ValidationMessage>The number of days must be between 1 and 30.</ValidationMessage>
+            </days>
+            <minchange type="IntegerField">
+                <default>2</default>
+                <Required>Y</Required>
+                <MinimumValue>0</MinimumValue>
+                <MaximumValue>100</MaximumValue>
+                <ValidationMessage>The minimum change must be between 0 and 100 percent.</ValidationMessage>
+            </minchange>
+            <address type="NetworkField">
+                <Required>N</Required>
+                <NetMaskAllowed>N</NetMaskAllowed>
+                <AddressFamily>ipv4</AddressFamily>
+            </address>
+        </shaper>
+        <servers>
+            <server type="ArrayField">
+                <enabled type="BooleanField">
+                    <default>1</default>
+                    <Required>Y</Required>
+                </enabled>
+                <available type="BooleanField">
+                    <default>1</default>
+                    <Required>Y</Required>
+                </available>
                 <provider type="OptionField">
-                    <default>librespeed</default>
+                    <default>cloudflare</default>
                     <Required>Y</Required>
                     <OptionValues>
                         <cloudflare>Cloudflare</cloudflare>
                         <librespeed>LibreSpeed</librespeed>
+                        <ookla>Speedtest.net (Ookla)</ookla>
+                        <ndt7>M-Lab NDT7</ndt7>
+                        <iperf3>iperf3</iperf3>
                     </OptionValues>
                 </provider>
                 <name type="TextField">
                     <Required>Y</Required>
                 </name>
+                <serverId type="TextField">
+                    <Required>N</Required>
+                </serverId>
                 <location type="TextField">
                     <Required>N</Required>
                 </location>
+                <country type="TextField">
+                    <Required>N</Required>
+                </country>
                 <baseUrl type="UrlField">
-                    <Required>Y</Required>
+                    <Required>N</Required>
                 </baseUrl>
+                <host type="TextField">
+                    <Required>N</Required>
+                </host>
+                <port type="IntegerField">
+                    <MinimumValue>1</MinimumValue>
+                    <MaximumValue>65535</MaximumValue>
+                    <Required>N</Required>
+                </port>
                 <downloadPath type="TextField">
                     <Required>N</Required>
                 </downloadPath>
@@ -82,7 +246,28 @@
                 <ipPath type="TextField">
                     <Required>N</Required>
                 </ipPath>
-            </target>
-        </targets>
+                <protocol type="OptionField">
+                    <default>tcp</default>
+                    <Required>Y</Required>
+                    <OptionValues>
+                        <tcp>TCP</tcp>
+                        <udp>UDP</udp>
+                    </OptionValues>
+                </protocol>
+                <bandwidth type="IntegerField">
+                    <MinimumValue>0</MinimumValue>
+                    <MaximumValue>1000000</MaximumValue>
+                    <Required>N</Required>
+                </bandwidth>
+                <source type="OptionField">
+                    <default>custom</default>
+                    <Required>Y</Required>
+                    <OptionValues>
+                        <custom>Custom</custom>
+                        <public>Public</public>
+                    </OptionValues>
+                </source>
+            </server>
+        </servers>
     </items>
 </model>

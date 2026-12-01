@@ -1,16 +1,30 @@
-OPNsense Speedtest runs opt-in WAN throughput and latency measurements against
-Cloudflare or LibreSpeed HTTP endpoints.  It provides live progress, public and
-operator-managed target selection, local result history, statistics and CSV
-export.
+Speedtest for OPNsense is the full multi-provider WAN measurement experience:
+Cloudflare, LibreSpeed, Speedtest.net (Ookla), M-Lab NDT7, and iperf3. It
+includes automatic, adaptive, lowest-latency, and manual selection; target
+discovery; live gauges and transfer charts; result history and inspection;
+scheduling; optional traffic shaping; a dashboard widget; and CSV export.
+HTTP/TLS adapters require only the Python standard library. Optional native
+provider engines are installed with explicit provider consent on request.
+Live status and transfer activity are displayed during a run, and the Results
+view retains target, client, geo, network, and timeline details.
 
-The plugin uses the Python standard library and does not install software at
-runtime or ship vendor binaries.  Each measurement contacts an external service;
-the provider disclosure in the user interface explains the data visible to
-that service.
+This is fork lineage from blackoutsecure/opn-repo commit
+bafd5e4e7367ec100d3d9d8b68c8955c20ded06c. The OPNsense proposal is tracked in
+issues #5992 and #5993; #5993 remains closed/draft while this branch continues
+as the complete upstream fork implementation.
+
+Review each provider's terms and privacy policy before enabling it. Providers
+receive the firewall's public IP and measurement metadata; M-Lab publishes NDT
+data and Ookla has separate service terms. AI-assisted development was used;
+BSD-2-Clause provenance, including Miha Kralj, Bill Mcilhargey, and Blip9575,
+is retained where code originated with those authors.
 
 Plugin Changelog
 ================
 
 1.0
 
-* Initial Cloudflare and LibreSpeed proof of concept
+* Replaced the reduced upstream proof of concept with the complete
+  multi-provider OPNsense MVC/API experience.
+* Added portable history, provider evidence, scheduling, target catalogs,
+  dashboard reporting, and optional traffic shaping.

@@ -1,29 +1,9 @@
 <?php
 
 /*
+ * Copyright 2021 Miha Kralj
  * Copyright (C) 2026 Bill Mcilhargey
- * All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions are met:
- *
- * 1. Redistributions of source code must retain the above copyright notice,
- *    this list of conditions and the following disclaimer.
- *
- * 2. Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in the
- *    documentation and/or other materials provided with the distribution.
- *
- * THIS SOFTWARE IS PROVIDED "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES,
- * INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY
- * AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
- * AUTHOR BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY,
- * OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
- * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
- * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
- * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
- * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
- * POSSIBILITY OF SUCH DAMAGE.
+ * SPDX-License-Identifier: BSD-2-Clause
  */
 
 namespace OPNsense\Speedtest\Api;
@@ -33,60 +13,92 @@ use OPNsense\Core\Backend;
 
 class ServiceController extends ApiControllerBase
 {
-    public function providersAction()
+    public function versionAction()
+    {
+        return $this->backendJson('speedtest version');
+    }
+
+    public function providerlistAction()
     {
         return $this->backendJson('speedtest providers');
     }
 
-    public function targetsAction($provider)
+    public function aboutAction()
     {
-        if (!$this->validToken($provider)) {
-            return ['error' => gettext('Invalid provider')];
-        }
-        return $this->backendJson('speedtest targets', [strtolower($provider)]);
+        return $this->backendJson('speedtest about');
     }
 
-    public function refreshAction($provider)
+    public function serverlistAction($provider = null)
     {
-        if (!$this->requirePost()) {
-            return ['error' => gettext('A POST request is required')];
+        if ($provider === null) {
+            return $this->backendJson('speedtest serverlist');
         }
-        if (!$this->validToken($provider)) {
-            return ['error' => gettext('Invalid provider')];
+        $provider = strtolower(trim((string)$provider));
+        if ($provider !== 'all' && !$this->isProviderToken($provider)) {
+            return ['error' => sprintf(gettext('%s is not a valid provider'), $provider)];
         }
-        return $this->backendJson('speedtest refresh', [strtolower($provider)], 30);
+        return $this->backendJson('speedtest serverlist-provider', [$provider]);
     }
 
-    public function runAction()
+    public function runAction($provider = null, $server = null)
     {
-        if (!$this->requirePost()) {
-            return ['error' => gettext('A POST request is required')];
+        if (!$this->request->isPost()) {
+            return $this->postRequired();
         }
-        $provider = strtolower(trim((string)$this->request->getPost('provider', 'string', 'auto')));
-        $target = trim((string)$this->request->getPost('target', 'string', 'auto'));
-        $runId = trim((string)$this->request->getPost('runId', 'string', ''));
-        if (
-            !in_array($provider, ['auto', 'cloudflare', 'librespeed'], true) ||
-            preg_match('/^[A-Za-z0-9_.:-]{1,160}$/', $target) !== 1 ||
-            (
-                $runId !== '' &&
-                preg_match('/^[A-Za-z0-9_.:-]{1,64}$/', $runId) !== 1
-            )
-        ) {
-            return ['error' => gettext('Invalid provider or target')];
+        if ($provider === null) {
+            return $this->backendJson(
+                'speedtest run-provider',
+                ['auto', 'auto'],
+                300
+            );
         }
-        $payload = base64_encode(json_encode([
-            'provider' => $provider,
-            'target' => $target,
-            'runId' => $runId,
-        ]));
-        // Maximum configured catalog/probe/transfer/client-info work is 480s.
-        return $this->backendJson('speedtest run', [$payload], 540);
+        $provider = strtolower(trim((string)$provider));
+        $server = $server === null ? 'auto' : trim((string)$server);
+        if (preg_match('/^\d+$/', $provider) && $server === 'auto') {
+            $server = $provider;
+            $provider = 'ookla';
+        }
+        if ($provider !== 'auto' && !$this->isProviderToken($provider)) {
+            return ['error' => sprintf(gettext('%s is not a valid provider'), $provider)];
+        }
+        if ($server === '') {
+            $server = 'auto';
+        }
+        if (!preg_match('/^[0-9a-z_.:-]+$/i', $server)) {
+            return ['error' => gettext('The selected server token is invalid')];
+        }
+        return $this->backendJson(
+            'speedtest run-provider',
+            [$provider, $server],
+            300
+        );
     }
 
-    public function progressAction()
+    private function isProviderToken(string $provider): bool
     {
-        return $this->backendJson('speedtest progress', [], 10);
+        return preg_match('/^[a-z][a-z0-9_-]{0,31}$/', $provider) === 1;
+    }
+
+    private function postRequired(): array
+    {
+        $this->response->setStatusCode(405);
+        $this->response->setHeader('Allow', 'POST');
+        return ['error' => gettext('A POST request is required')];
+    }
+
+    public function showstatAction()
+    {
+        return $this->backendJson('speedtest showstat');
+    }
+
+    public function statAction()
+    {
+        return $this->showstatAction();
+    }
+
+    public function showlogAction()
+    {
+        return $this->backendJson('speedtest showlog');
     }
 
     public function resultsAction($limit = 1000)
@@ -98,40 +110,89 @@ class ServiceController extends ApiControllerBase
         return $this->backendJson('speedtest results', [$limit]);
     }
 
-    public function recentAction()
+    public function progressAction()
     {
-        return $this->backendJson('speedtest recent');
+        return $this->backendJson('speedtest progress', [], 10);
     }
 
-    public function statisticsAction()
+    public function showrecentAction()
     {
-        return $this->backendJson('speedtest statistics');
+        return $this->backendJson('speedtest showrecent');
     }
 
-    public function clearAction()
+    public function deletelogAction()
     {
-        if (!$this->requirePost()) {
-            return ['error' => gettext('A POST request is required')];
+        if (!$this->request->isPost()) {
+            return $this->postRequired();
         }
-        return $this->backendJson('speedtest clear');
+        return $this->backendJson('speedtest deletelog');
     }
 
-    public function csvAction()
+    public function installhttpAction()
     {
-        $payload = $this->backendJson('speedtest csv');
-        if (isset($payload['error'])) {
-            return $payload;
+        return $this->installsocketAction();
+    }
+
+    public function installsocketAction()
+    {
+        if (!$this->request->isPost()) {
+            return $this->postRequired();
         }
-        $content = base64_decode((string)($payload['payload'] ?? ''), true);
-        if ($content === false) {
-            $this->response->setStatusCode(502, 'Bad Gateway');
-            return ['error' => gettext('Speedtest backend returned an invalid CSV payload')];
+        return $this->backendJson('speedtest install-socket', [], 300);
+    }
+
+    public function installproviderAction($provider)
+    {
+        if (!$this->request->isPost()) {
+            return $this->postRequired();
         }
-        $this->response->setRawHeader('Content-Type: text/csv; charset=utf-8');
-        $this->response->setRawHeader(
-            'Content-Disposition: attachment; filename="speedtest-results.csv"'
+        $provider = strtolower(trim((string)$provider));
+        $dependency = $this->providerDependency($provider);
+        if ($dependency === null || empty($dependency['installRequired'])) {
+            return ['error' => gettext('Enable the provider before installing its required dependency.')];
+        }
+        return $this->backendJson(
+            'speedtest install-provider',
+            [$dependency['installProvider']],
+            300
         );
-        return $content;
+    }
+
+    public function removeproviderAction($provider)
+    {
+        if (!$this->request->isPost()) {
+            return $this->postRequired();
+        }
+        $provider = strtolower(trim((string)$provider));
+        $dependency = $this->providerDependency($provider);
+        if ($dependency === null || empty($dependency['removeAllowed'])) {
+            return ['error' => gettext('Disable the provider before removing an unused, Speedtest-installed dependency.')];
+        }
+        return $this->backendJson(
+            'speedtest remove-provider',
+            ['remove-' . $dependency['installProvider']],
+            300
+        );
+    }
+
+    private function providerDependency(string $provider): ?array
+    {
+        if (!$this->isProviderToken($provider)) {
+            return null;
+        }
+        $payload = $this->backendJson('speedtest providers');
+        if (!is_array($payload) || !isset($payload['providers'])) {
+            return null;
+        }
+        foreach (($payload['providers'] ?? []) as $status) {
+            if (
+                strtolower((string)($status['id'] ?? '')) === $provider &&
+                !empty($status['dependency']['installProvider'])
+            ) {
+                return $status['dependency'];
+            }
+        }
+        return null;
     }
 
     private function backendJson(string $action, array $parameters = [], int $timeout = 30)
@@ -140,26 +201,12 @@ class ServiceController extends ApiControllerBase
         $output = empty($parameters)
             ? $backend->configdRun($action, false, $timeout)
             : $backend->configdpRun($action, $parameters, false, $timeout);
-        $payload = json_decode(trim((string)$output), true);
-        if (json_last_error() !== JSON_ERROR_NONE || !is_array($payload)) {
+        $payload = json_decode(trim($output), true);
+        if (json_last_error() !== JSON_ERROR_NONE) {
             $this->response->setStatusCode(502, 'Bad Gateway');
             return ['error' => gettext('Speedtest backend returned an invalid response')];
         }
         return $payload;
     }
 
-    private function requirePost(): bool
-    {
-        if ($this->request->isPost()) {
-            return true;
-        }
-        $this->response->setStatusCode(405, 'Method Not Allowed');
-        $this->response->setHeader('Allow', 'POST');
-        return false;
-    }
-
-    private function validToken(string $value): bool
-    {
-        return preg_match('/^[a-z][a-z0-9_-]{0,31}$/i', $value) === 1;
-    }
 }
