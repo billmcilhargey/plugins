@@ -25,6 +25,81 @@
  #}
 
 <script src="/ui/js/speedtest.js"></script>
+<style>
+    .opn-speedtest-page {
+        padding: 1.1rem 1.25rem 1.5rem;
+    }
+    .opn-speedtest-tabs {
+        margin-bottom: 1rem;
+    }
+    .opn-speedtest-panel + .opn-speedtest-panel {
+        margin-top: 1rem;
+    }
+    .opn-speedtest-run-grid {
+        display: grid;
+        grid-template-columns: minmax(14rem, 1fr) minmax(18rem, 2fr);
+        gap: 1rem;
+        align-items: end;
+    }
+    .opn-speedtest-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.75rem;
+        margin-top: 1rem;
+    }
+    .opn-speedtest-progress {
+        margin-top: 1rem;
+        display: none;
+    }
+    .opn-speedtest-progress.active {
+        display: block;
+    }
+    #progress-message {
+        display: none;
+        margin: 0.5rem 0 0;
+    }
+    #progress-message.active {
+        display: block;
+    }
+    #provider-policy {
+        margin: 1rem 0 0;
+        overflow-wrap: anywhere;
+    }
+    #provider-policy h4 {
+        margin: 0 0 0.4rem;
+    }
+    #provider-policy p {
+        margin: 0.25rem 0;
+    }
+    .opn-speedtest-stats {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 1rem;
+    }
+    .opn-speedtest-stat {
+        min-width: 0;
+    }
+    .opn-speedtest-stat strong,
+    .opn-speedtest-stat span {
+        display: block;
+    }
+    .opn-speedtest-history {
+        overflow-x: auto;
+    }
+    .opn-speedtest-history table {
+        min-width: 56rem;
+        margin-bottom: 0;
+    }
+    .opn-speedtest-settings-panel {
+        padding: 1rem 1.25rem;
+    }
+    @media (max-width: 900px) {
+        .opn-speedtest-run-grid,
+        .opn-speedtest-stats {
+            grid-template-columns: 1fr;
+        }
+    }
+</style>
 <script>
 $(document).ready(function () {
     "use strict";
@@ -45,7 +120,7 @@ $(document).ready(function () {
 
     function setRunning(running) {
         $("#btn-run, #btn-refresh-targets").prop("disabled", running);
-        $("#speed-progress").toggleClass("active", running);
+        $("#speed-progress, #progress-message").toggleClass("active", running);
     }
 
     function renderProviders(data) {
@@ -383,50 +458,49 @@ $(document).ready(function () {
 });
 </script>
 
-<ul class="nav nav-tabs" role="tablist">
+<div class="opn-speedtest-page">
+<ul class="nav nav-tabs opn-speedtest-tabs" role="tablist">
     <li class="active"><a href="#overview" data-toggle="tab">{{ lang._('Overview') }}</a></li>
     <li><a href="#settings" data-toggle="tab">{{ lang._('Settings') }}</a></li>
 </ul>
 
 <div class="tab-content">
     <div class="tab-pane active" id="overview">
-        <div class="content-box">
-            <div class="row">
-                <div class="col-md-4">
+        <div class="content-box opn-speedtest-panel">
+            <div class="opn-speedtest-run-grid">
+                <div>
                     <label for="run-provider">{{ lang._('Provider') }}</label>
                     <select id="run-provider" class="selectpicker form-control"></select>
                 </div>
-                <div class="col-md-8">
+                <div>
                     <label for="run-target">{{ lang._('Target') }}</label>
                     <select id="run-target" class="selectpicker form-control"></select>
                 </div>
             </div>
-            <div class="row" style="margin-top:1em">
-                <div class="col-md-12">
-                    <button id="btn-run" class="btn btn-primary">
-                        <i class="fa fa-play"></i> {{ lang._('Run test') }}
-                    </button>
-                    <button id="btn-refresh-targets" class="btn btn-default">
-                        <i class="fa fa-refresh"></i> {{ lang._('Refresh public targets') }}
-                    </button>
-                </div>
+            <div class="opn-speedtest-actions">
+                <button id="btn-run" class="btn btn-primary">
+                    <i class="fa fa-play"></i> {{ lang._('Run test') }}
+                </button>
+                <button id="btn-refresh-targets" class="btn btn-default">
+                    <i class="fa fa-refresh"></i> {{ lang._('Refresh public targets') }}
+                </button>
             </div>
-            <div id="speed-progress" class="progress" style="margin-top:1em">
+            <div id="speed-progress" class="progress opn-speedtest-progress">
                 <div id="progress-bar" class="progress-bar progress-bar-striped"
                      role="progressbar" style="width:0%">0%</div>
             </div>
             <p id="progress-message">{{ lang._('Ready') }}</p>
             <div id="provider-policy" class="alert alert-info"></div>
         </div>
-        <div class="content-box">
-            <div class="row">
-                <div class="col-md-3"><strong>{{ lang._('Samples') }}</strong> <span id="stat-samples">0</span></div>
-                <div class="col-md-3"><strong>{{ lang._('Average download') }}</strong> <span id="stat-download">—</span></div>
-                <div class="col-md-3"><strong>{{ lang._('Average upload') }}</strong> <span id="stat-upload">—</span></div>
-                <div class="col-md-3"><strong>{{ lang._('Average latency') }}</strong> <span id="stat-latency">—</span></div>
+        <div class="content-box opn-speedtest-panel">
+            <div class="opn-speedtest-stats">
+                <div class="opn-speedtest-stat"><strong>{{ lang._('Samples') }}</strong><span id="stat-samples">0</span></div>
+                <div class="opn-speedtest-stat"><strong>{{ lang._('Average download') }}</strong><span id="stat-download">—</span></div>
+                <div class="opn-speedtest-stat"><strong>{{ lang._('Average upload') }}</strong><span id="stat-upload">—</span></div>
+                <div class="opn-speedtest-stat"><strong>{{ lang._('Average latency') }}</strong><span id="stat-latency">—</span></div>
             </div>
         </div>
-        <div class="content-box">
+        <div class="content-box opn-speedtest-panel">
             <div class="btn-toolbar" style="margin-bottom:1em">
                 <a class="btn btn-default" href="/api/speedtest/service/csv">
                     <i class="fa fa-download"></i> {{ lang._('Export CSV') }}
@@ -435,29 +509,32 @@ $(document).ready(function () {
                     <i class="fa fa-trash"></i> {{ lang._('Clear history') }}
                 </button>
             </div>
-            <table class="table table-condensed table-striped">
-                <thead><tr>
-                    <th>{{ lang._('Time') }}</th>
-                    <th>{{ lang._('Provider') }}</th>
-                    <th>{{ lang._('Target') }}</th>
-                    <th>{{ lang._('Download') }}</th>
-                    <th>{{ lang._('Upload') }}</th>
-                    <th>{{ lang._('Latency') }}</th>
-                </tr></thead>
-                <tbody id="history-body"></tbody>
-            </table>
+            <div class="opn-speedtest-history">
+                <table class="table table-condensed table-striped">
+                    <thead><tr>
+                        <th>{{ lang._('Time') }}</th>
+                        <th>{{ lang._('Provider') }}</th>
+                        <th>{{ lang._('Target') }}</th>
+                        <th>{{ lang._('Download') }}</th>
+                        <th>{{ lang._('Upload') }}</th>
+                        <th>{{ lang._('Latency') }}</th>
+                    </tr></thead>
+                    <tbody id="history-body"></tbody>
+                </table>
+            </div>
         </div>
     </div>
     <div class="tab-pane" id="settings">
-        <div class="content-box">
+        <div class="content-box opn-speedtest-settings-panel">
             {{ partial('layout_partials/base_form', ['fields': settingsForm, 'id': 'frm_SpeedtestSettings']) }}
             <button id="btn-save-settings" class="btn btn-primary">{{ lang._('Save') }}</button>
         </div>
-        <div class="content-box">
+        <div class="content-box opn-speedtest-settings-panel">
             <div class="btn-toolbar" style="margin-bottom:1em">
                 <button id="btn-add-target" class="btn btn-primary">
                     <i class="fa fa-plus"></i> {{ lang._('Add custom target') }}
                 </button>
+            </div>
             </div>
             <table id="grid-targets" class="table table-condensed table-hover table-striped">
                 <thead><tr>

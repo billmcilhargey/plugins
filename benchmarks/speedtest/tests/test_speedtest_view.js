@@ -66,3 +66,7 @@ assert.strictEqual(
 );
 assert.match(template, /get_target"\s*\n\s*\}\)\.done/);
 assert.match(template, /bootgrid\("reload"\);\s*loadTargets\(\);/);
+assert.match(template, /opn-speedtest-run-grid/);
+assert.match(template, /opn-speedtest-history/);
+assert.match(template, /#progress-message \{\s*display: none/);
+assert.match(template, /toggleClass\("active", running\)/);
